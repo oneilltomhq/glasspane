@@ -38,6 +38,7 @@ pub struct Tenant {
     pub(crate) title: Option<String>,
     pub(crate) app_id: Option<String>,
     pub(crate) configured: Option<(u32, u32)>,
+    pub(crate) fullscreen: bool,
     /// The scale last asked of this tenant through
     /// [`crate::Glasspane::set_scale`]; its popups are asked the same.
     pub(crate) scale: f64,
@@ -111,6 +112,13 @@ impl Tenant {
     /// has painted, and a starved client keeps its old rect forever.
     pub fn configured(&self) -> Option<(u32, u32)> {
         self.configured
+    }
+
+    /// Whether this tenant was last told it is fullscreen, by
+    /// [`crate::Glasspane::set_fullscreen`]. Not whether it asked to be:
+    /// that is [`crate::Event::AskedFullscreen`].
+    pub fn fullscreen(&self) -> bool {
+        self.fullscreen
     }
 
     /// The texture holding this tenant's pixels, or `None` before its first

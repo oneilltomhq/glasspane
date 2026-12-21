@@ -699,6 +699,77 @@ fn a_resize_is_reported_by_id_not_by_list_position() {
     );
 }
 
+/// **A client that asks to be fullscreen is heard, and told when it is.**
+///
+/// The fixture asks as it maps. The ask is an event and nothing else: the
+/// tenant is not fullscreen until the shell says so, with the size, and the
+/// client is told both in one configure. Told, the fixture asks to stop,
+/// which is heard the same way and granted the same way.
+#[test]
+fn a_fullscreen_request_is_heard_and_granted_by_the_shell() {
+    let Some((_adapter, device, queue)) = gpu() else {
+        return;
+    };
+    let mut pane = start("fullscreen", None, device, queue);
+    let mut events = Vec::new();
+    let (client, id) = map_tree(&mut pane, Transport::Shm, Layout::Fullscreen, &mut events);
+    let asked = |evs: &[Event], on: bool| {
+        evs.iter()
+            .filter(|e| matches!(e, Event::AskedFullscreen { id: t, fullscreen } if *t == id && *fullscreen == on))
+            .count()
+    };
+
+    assert_eq!(asked(&events, true), 1, "the ask was not heard: {events:?}");
+    assert_eq!(asked(&events, false), 0);
+    assert!(
+        !pane.tenant(id).unwrap().fullscreen(),
+        "asking is not being: nothing was granted"
+    );
+    assert_eq!(pane.tenant(id).unwrap().size(), (256, 256));
+
+    pane.set_fullscreen(id, true, (512, 128)).unwrap();
+    assert!(pane.tenant(id).unwrap().fullscreen());
+    assert_eq!(pane.tenant(id).unwrap().configured(), Some((512, 128)));
+    let left = pump(&mut pane, &mut events, Duration::from_secs(10), |_, evs| {
+        asked(evs, false) == 1
+            && evs.iter().any(
+                |e| matches!(e, Event::Resized { id: t, size } if *t == id && *size == (512, 128)),
+            )
+    });
+    assert!(left, "told it is fullscreen, the client never painted at that size and asked to stop: {events:?}");
+    let reports = client.drain();
+    let told: Vec<_> = reports
+        .iter()
+        .filter(|r| matches!(r, Report::Fullscreen(_) | Report::Configured(512, 128)))
+        .collect();
+    assert_eq!(
+        told,
+        [&Report::Fullscreen(true), &Report::Configured(512, 128)],
+        "the state and the size in one configure"
+    );
+    assert!(
+        pane.tenant(id).unwrap().fullscreen(),
+        "it asked to stop, and is fullscreen until the shell says otherwise"
+    );
+
+    pane.set_fullscreen(id, false, (256, 256)).unwrap();
+    assert!(!pane.tenant(id).unwrap().fullscreen());
+    let back = pump(&mut pane, &mut events, Duration::from_secs(10), |_, evs| {
+        evs.iter().rev().find_map(|e| match e {
+            Event::Resized { id: t, size } if *t == id => Some(*size),
+            _ => None,
+        }) == Some((256, 256))
+    });
+    assert!(back, "the client never painted at its old size: {events:?}");
+    assert!(client.drain().contains(&Report::Fullscreen(false)));
+    assert_eq!(asked(&events, true), 1, "nothing asked twice");
+    assert_eq!(asked(&events, false), 1);
+
+    assert!(pane
+        .set_fullscreen(TenantId(u64::MAX), true, (1, 1))
+        .is_err());
+}
+
 /// **Nothing paints without a tick.**
 ///
 /// The frame-starvation trap, as an assertion. The same client, dispatched

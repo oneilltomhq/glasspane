@@ -1666,6 +1666,7 @@ impl XdgShellHandler for State {
             title: None,
             app_id: None,
             configured: Some(size),
+            fullscreen: false,
             scale: 1.0,
             skin: Skin {
                 size,
@@ -1677,6 +1678,18 @@ impl XdgShellHandler for State {
         });
         self.emit(Event::Mapped { id, pid });
         self.flush();
+    }
+
+    fn fullscreen_request(
+        &mut self,
+        toplevel: ToplevelSurface,
+        _output: Option<smithay::reexports::wayland_server::protocol::wl_output::WlOutput>,
+    ) {
+        self.asked_fullscreen(&toplevel, true);
+    }
+
+    fn unfullscreen_request(&mut self, toplevel: ToplevelSurface) {
+        self.asked_fullscreen(&toplevel, false);
     }
 
     fn toplevel_destroyed(&mut self, toplevel: ToplevelSurface) {
@@ -1879,6 +1892,17 @@ impl XdgDecorationHandler for State {
 
     fn unset_mode(&mut self, toplevel: ToplevelSurface) {
         announce_server_side(&toplevel);
+    }
+}
+
+impl State {
+    /// A client asked to be fullscreen or to stop: said, and left to the
+    /// shell. No configure answers it here; the shell's next one does.
+    fn asked_fullscreen(&mut self, toplevel: &ToplevelSurface, fullscreen: bool) {
+        if let Some(index) = self.index_of_surface(toplevel.wl_surface()) {
+            let id = self.tenants[index].id;
+            self.emit(Event::AskedFullscreen { id, fullscreen });
+        }
     }
 }
 

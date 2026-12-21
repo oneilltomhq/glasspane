@@ -1,7 +1,8 @@
 //! What the compositor tells the shell, and nothing more.
 //!
 //! Events are *facts about tenants*, never requests for the shell to do
-//! something. There is no `NeedsRedraw` and no `Damage`: this crate does not
+//! something. ([`Event::AskedFullscreen`] is the fact that a client asked;
+//! what comes of it is the shell's.) There is no `NeedsRedraw` and no `Damage`: this crate does not
 //! know what a frame is, and a shell that renders at its own rate reads
 //! [`Event::Committed`]'s generation to decide whether a texture changed since
 //! it last looked.
@@ -70,6 +71,23 @@ pub enum Event {
         /// The new logical size: the space input and popups are in. See
         /// [`crate::Tenant::size`].
         size: (u32, u32),
+    },
+    /// `xdg_toplevel.set_fullscreen` or `unset_fullscreen`: the client asked
+    /// to fill the screen, or to stop. A browser's F11 and a video player's
+    /// fullscreen button both come to this.
+    ///
+    /// Nothing has changed: a tenant is fullscreen when the shell says so
+    /// with [`crate::Glasspane::set_fullscreen`], and a shell that never
+    /// does leaves the client as it was, which the protocol allows. Fired
+    /// once per request, whatever the tenant already is, and possibly before
+    /// the tenant's first [`Event::Committed`]: some clients ask as they
+    /// map. Which output the client named, if it named one, is not said;
+    /// there is one.
+    AskedFullscreen {
+        /// The tenant.
+        id: TenantId,
+        /// Whether it asked to be fullscreen, or to stop being.
+        fullscreen: bool,
     },
     /// An `xdg_popup` became a popup over one of this compositor's tenants.
     ///
