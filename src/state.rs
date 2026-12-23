@@ -302,9 +302,6 @@ pub struct State {
     /// Held for as long as the display: dropping the state would withdraw
     /// the `zxdg_decoration_manager_v1` global from under live clients.
     #[allow(dead_code)]
-    /// Held for as long as the display: dropping the state would withdraw
-    /// the `zxdg_decoration_manager_v1` global from under live clients.
-    #[allow(dead_code)]
     pub(crate) xdg_decoration_state: XdgDecorationState,
     /// Held for as long as the display: dropping it withdraws
     /// `org_kde_kwin_server_decoration_manager`, the other way a client asks
@@ -327,9 +324,6 @@ pub struct State {
     /// Held the same way.
     pub(crate) wlr_data_control_state: wlr_data_control::DataControlState,
     pub(crate) seat_state: SeatState<Self>,
-    /// The seat itself is driven through `keyboard` and `pointer`; it is held
-    /// because dropping it destroys the `wl_seat` global.
-    #[allow(dead_code)]
     /// The seat itself is driven through `keyboard` and `pointer`; it is held
     /// because dropping it destroys the `wl_seat` global.
     #[allow(dead_code)]
