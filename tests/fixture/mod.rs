@@ -97,6 +97,10 @@ pub enum Layout {
     /// in the same buffer: GTK changing its shadow without drawing again.
     /// Nothing is committed after it.
     Reframed,
+    /// [`Layout::Alone`], asking to be fullscreen as it maps
+    /// (`xdg_toplevel.set_fullscreen`), and asking to stop
+    /// (`unset_fullscreen`) once, the first time it is told it is.
+    Fullscreen,
 }
 
 /// Where a [`Layout::Reframed`] window says it is once it has moved: `x, y,
@@ -198,6 +202,9 @@ pub enum Report {
     /// `wl_keyboard.key`: the **evdev** code as it arrived on the wire, and
     /// whether it went down.
     Key(u32, bool),
+    /// `xdg_toplevel.configure` said the window is fullscreen, or after
+    /// that said it no longer is. Sent when it changes.
+    Fullscreen(bool),
     /// `xdg_toplevel.close`.
     CloseRequested,
     /// The client could not start. The string is why.
@@ -329,6 +336,10 @@ struct Client {
     tx: Sender<Report>,
     transport: Transport,
     layout: Layout,
+    /// What the last `xdg_toplevel.configure` said.
+    fullscreen: bool,
+    /// Whether a [`Layout::Fullscreen`] has asked to stop yet.
+    left_fullscreen: bool,
     qh: QueueHandle<Client>,
 
     compositor: Option<WlCompositor>,
@@ -407,6 +418,8 @@ fn run(
         tx,
         transport,
         layout,
+        fullscreen: false,
+        left_fullscreen: false,
         qh: qh.clone(),
         compositor: None,
         shm: None,
@@ -486,6 +499,9 @@ impl Client {
         let toplevel = xdg_surface.get_toplevel(&self.qh, ());
         toplevel.set_title("glasspane-fixture".into());
         toplevel.set_app_id("glasspane.fixture".into());
+        if self.layout == Layout::Fullscreen {
+            toplevel.set_fullscreen(None);
+        }
         surface.commit();
         self.surface = Some(surface);
         self.xdg_surface = Some(xdg_surface);
@@ -506,7 +522,7 @@ impl Client {
         }
         if !matches!(
             self.layout,
-            Layout::Alone | Layout::Shadowed | Layout::Reframed
+            Layout::Alone | Layout::Shadowed | Layout::Reframed | Layout::Fullscreen
         ) {
             if let Err(why) = self.paint_tree(w, h) {
                 let _ = self.tx.send(Report::Failed(why));
@@ -1005,7 +1021,24 @@ impl Dispatch<XdgToplevel, ()> for Client {
         _: &QueueHandle<Self>,
     ) {
         match event {
-            xdg_toplevel::Event::Configure { width, height, .. } => {
+            xdg_toplevel::Event::Configure {
+                width,
+                height,
+                states,
+            } => {
+                let fullscreen = states
+                    .chunks_exact(4)
+                    .map(|c| u32::from_ne_bytes([c[0], c[1], c[2], c[3]]))
+                    .any(|s| s == xdg_toplevel::State::Fullscreen as u32);
+                if fullscreen != state.fullscreen {
+                    state.fullscreen = fullscreen;
+                    let _ = state.tx.send(Report::Fullscreen(fullscreen));
+                    if fullscreen && !std::mem::replace(&mut state.left_fullscreen, true) {
+                        if let Some(toplevel) = &state.toplevel {
+                            toplevel.unset_fullscreen();
+                        }
+                    }
+                }
                 let _ = state.tx.send(Report::Configured(width, height));
                 if width > 0 && height > 0 {
                     state.size = (width as u32, height as u32);

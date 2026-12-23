@@ -302,9 +302,6 @@ pub struct State {
     /// Held for as long as the display: dropping the state would withdraw
     /// the `zxdg_decoration_manager_v1` global from under live clients.
     #[allow(dead_code)]
-    /// Held for as long as the display: dropping the state would withdraw
-    /// the `zxdg_decoration_manager_v1` global from under live clients.
-    #[allow(dead_code)]
     pub(crate) xdg_decoration_state: XdgDecorationState,
     /// Held for as long as the display: dropping it withdraws
     /// `org_kde_kwin_server_decoration_manager`, the other way a client asks
@@ -327,9 +324,6 @@ pub struct State {
     /// Held the same way.
     pub(crate) wlr_data_control_state: wlr_data_control::DataControlState,
     pub(crate) seat_state: SeatState<Self>,
-    /// The seat itself is driven through `keyboard` and `pointer`; it is held
-    /// because dropping it destroys the `wl_seat` global.
-    #[allow(dead_code)]
     /// The seat itself is driven through `keyboard` and `pointer`; it is held
     /// because dropping it destroys the `wl_seat` global.
     #[allow(dead_code)]
@@ -1666,6 +1660,7 @@ impl XdgShellHandler for State {
             title: None,
             app_id: None,
             configured: Some(size),
+            fullscreen: false,
             scale: 1.0,
             skin: Skin {
                 size,
@@ -1677,6 +1672,18 @@ impl XdgShellHandler for State {
         });
         self.emit(Event::Mapped { id, pid });
         self.flush();
+    }
+
+    fn fullscreen_request(
+        &mut self,
+        toplevel: ToplevelSurface,
+        _output: Option<smithay::reexports::wayland_server::protocol::wl_output::WlOutput>,
+    ) {
+        self.asked_fullscreen(&toplevel, true);
+    }
+
+    fn unfullscreen_request(&mut self, toplevel: ToplevelSurface) {
+        self.asked_fullscreen(&toplevel, false);
     }
 
     fn toplevel_destroyed(&mut self, toplevel: ToplevelSurface) {
@@ -1879,6 +1886,17 @@ impl XdgDecorationHandler for State {
 
     fn unset_mode(&mut self, toplevel: ToplevelSurface) {
         announce_server_side(&toplevel);
+    }
+}
+
+impl State {
+    /// A client asked to be fullscreen or to stop: said, and left to the
+    /// shell. No configure answers it here; the shell's next one does.
+    fn asked_fullscreen(&mut self, toplevel: &ToplevelSurface, fullscreen: bool) {
+        if let Some(index) = self.index_of_surface(toplevel.wl_surface()) {
+            let id = self.tenants[index].id;
+            self.emit(Event::AskedFullscreen { id, fullscreen });
+        }
     }
 }
 

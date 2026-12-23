@@ -722,6 +722,46 @@ impl Glasspane {
         Ok(())
     }
 
+    /// Tell a tenant it is fullscreen, or that it no longer is, and the
+    /// size to be with it.
+    ///
+    /// One configure carrying both, since a client changes what it draws
+    /// with the state (a browser drops its toolbar, a player its controls)
+    /// and should do so at the size it will have. Otherwise as
+    /// [`Glasspane::configure`]: a request, answered when the client paints,
+    /// announced as [`Event::Resized`]. [`Tenant::fullscreen`] is what was
+    /// last said here.
+    ///
+    /// A shell calls this when it decides to, usually on
+    /// [`Event::AskedFullscreen`]; a tenant can be made fullscreen that
+    /// never asked, and one that asked can be left as it was. What
+    /// fullscreen *looks* like, the pane covering the screen and nothing
+    /// drawn over it, is the shell's to do.
+    pub fn set_fullscreen(
+        &mut self,
+        id: TenantId,
+        fullscreen: bool,
+        size: (u32, u32),
+    ) -> Result<()> {
+        use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State as S;
+        let index = self.state.index_of(id).ok_or(Error::NoSuchTenant(id))?;
+        let toplevel = self.state.tenants[index].toplevel.clone();
+        toplevel.with_pending_state(|state| {
+            state.size = Some((size.0 as i32, size.1 as i32).into());
+            if fullscreen {
+                state.states.set(S::Fullscreen);
+            } else {
+                state.states.unset(S::Fullscreen);
+            }
+        });
+        toplevel.send_pending_configure();
+        let tenant = &mut self.state.tenants[index];
+        tenant.configured = Some(size);
+        tenant.fullscreen = fullscreen;
+        self.state.flush();
+        Ok(())
+    }
+
     /// Ask a tenant to draw at `scale` buffer pixels per logical pixel.
     ///
     /// For a shell that draws a tenant larger than its logical size: asked
